@@ -44,7 +44,7 @@ Usage values are manually entered or simulated for demonstration. The applicatio
 
 Project planning and test documents are stored in `docs/`. The Software Design Document (SDD) / project documentation PDF will be linked here when it is added to the repository:
 
-- [Project documentation (PDF)](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD2.pdf)
+- [Project documentation (PDF)](docs/Netwatch-Sunio-Sam-Nicole-G2-PD2.pdf)
 
 ## Supabase database setup
 
