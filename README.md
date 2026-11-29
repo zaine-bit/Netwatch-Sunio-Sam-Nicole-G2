@@ -1,62 +1,120 @@
 # Netwatch
 
-Netwatch is a full-stack Django web application concept for home and small-office network owners.
+Netwatch is a full-stack Django web application for home and small-office network owners who want to understand which registered devices are using unusually high amounts of data.
+
+Owners record daily usage values manually or use clearly labelled sample data for demonstrations. Netwatch compares each device's usage with its own recent history and displays unusual-usage alerts. It is not a live router-monitoring, packet-inspection, or automatic device-blocking tool.
 
 ## Technology stack
 
 - Backend: Python and Django
 - Frontend: Django Templates (server-rendered HTML)
 - Database: Supabase (managed PostgreSQL)
-- Application accounts: Custom Netwatch account model, validation, login, logout, and session handling
-- Password security: Django password validators and secure password hash/check utilities only
-- Configuration: Environment variables loaded from a local .env file
+- Application accounts: Custom Netwatch `accounts.Account` model and session-based login
+- Password security: Django password validation and secure password hashing/checking utilities
+- Configuration: Environment variables loaded from a local `.env` file
 
-## Current development phase
+## Development status
 
-The project foundation and Account Feature are being developed on feature/supabase-database. The user-facing Netwatch account flow is implemented independently of Django's built-in User model and authentication views/forms. It includes registration, username/email validation, duplicate checks, login by username or email, logout, role-specific dashboards, and profile editing.
+### Phase 1 — Account feature
 
-Django's password validation and password hashing utilities are retained for password security. Django's authentication middleware and admin integration remain available only for the separate Django backend admin site; the Netwatch account pages identify users through their own account_id session and the custom accounts.Account table.
+Implemented:
+- Custom account registration with username and email validation
+- Login and logout using the Netwatch account system
+- Secure password hashing and password validation using Django utilities
+- Role-based dashboards for Network Owners and Administrators
+- Protected pages and profile management
 
-The feature branch includes a migration that creates the custom account table, copies existing Django users (including their compatible password hashes and staff-to-admin role), and removes the old Profile model that depended on Django's User model.
+Netwatch users are stored in the custom `accounts.Account` model. Django's built-in `User` model is not used for Netwatch account login.
+
+### Phase 2 — Network usage features
+
+Implemented:
+- Device registration, listing, editing, and soft removal
+- MAC address validation and uniqueness checks
+- Daily usage recording per device and usage history
+- Validation for non-negative usage and prevention of future-dated records
+- Automatic unusual-usage alerts when a device's daily usage is strictly greater than twice its average usage over the previous seven calendar days
+- An alert center with Unread and Acknowledged statuses
+- Network Owner dashboard summaries and in-app unread-alert notifications
+- Owner-scoped access to devices, usage records, and alerts
+
+Usage values are manually entered or simulated for demonstration. The application does not collect live traffic from routers or automatically block devices.
+
+## Project documentation
+
+Project planning and test documents are stored in `docs/`. The Software Design Document (SDD) / project documentation PDF will be linked here when it is added to the repository:
+
+- [Project documentation (PDF)](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD2.pdf)
 
 ## Supabase database setup
 
 1. Create a project in Supabase.
 2. In the Supabase Dashboard, open Project Settings → Database.
-3. Find the Connection string section and choose the Session Pooler option. Use its host, port, database name, username, and password in your local environment file.
-4. In the project folder, copy .env.example to .env.
-5. Replace DB_HOST, DB_USER, and DB_PASSWORD with the values supplied by Supabase. Keep DB_SSLMODE=require.
-6. Generate a strong Django SECRET_KEY. Never commit your .env file.
+3. Choose the Session Pooler connection details.
+4. Copy the host, port, database name, username, and password into your local `.env` file.
+5. Copy `.env.example` to `.env` in the project root (beside `manage.py`).
+6. Set a strong Django `SECRET_KEY` and the Supabase connection values. Keep `DB_SSLMODE=require`.
 
-The example values in .env.example are placeholders, not working credentials.
+The example values in `.env.example` are placeholders. Never share or commit your local `.env` file, database password, or Django secret key.
 
 ## Local setup (Windows PowerShell)
 
-1. Install Python 3.11+.
+1. Install Python 3.11+ and Git.
 2. Clone the repository and enter its directory.
-3. Switch to the correct feature branch:
+3. Switch to the integration branch and get the latest changes:
 
-   git switch feature/supabase-database
-   git pull origin feature/supabase-database
+   ```powershell
+   git switch develop
+   git pull origin develop
+   ```
 
 4. Create and activate a virtual environment:
 
-   py -m venv venv
-   .\venv\Scripts\Activate.ps1
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
+
+   If PowerShell blocks activation for this session, run:
+
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   .\.venv\Scripts\Activate.ps1
+   ```
 
 5. Install dependencies:
 
+   ```powershell
    pip install -r requirements.txt
+   ```
 
-6. Configure your local .env file for Supabase.
-7. Apply migrations, run the account tests, and start the server:
+   If you use `uv`, use your existing `uv` environment and dependency workflow.
 
-   python manage.py migrate
-   python manage.py test accounts
+6. Create and configure your local environment file:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+7. After confirming the database migration state for your environment, run the checks and tests:
+
+   ```powershell
+   python manage.py check
+   python manage.py makemigrations --check --dry-run
+   python manage.py test --keepdb
+   ```
+
+8. Start the development server:
+
+   ```powershell
    python manage.py runserver
+   ```
+
+Stop the server with Ctrl+C in the terminal where it is running.
 
 ## Security notes
 
-- Never commit .env, database passwords, Supabase service-role keys, or Django secret keys.
-- Django connects directly to Supabase PostgreSQL using SSL. SQLite is not configured as a fallback.
-- Supabase is the hosted PostgreSQL database, not an authentication provider.
+- Never commit `.env`, database passwords, Supabase service-role keys, or Django secret keys.
+- `.env.example` must contain placeholders only.
+- Django connects to Supabase PostgreSQL using SSL; SQLite is not configured as a fallback.
+- Supabase provides the hosted PostgreSQL database; it is not the Netwatch account-authentication provider.
