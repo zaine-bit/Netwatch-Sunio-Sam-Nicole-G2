@@ -77,10 +77,6 @@ class UsageLog(models.Model):
                 condition=Q(data_used_mb__gte=0),
                 name="usage_data_used_mb_non_negative",
             ),
-            models.UniqueConstraint(
-                fields=("device", "usage_date"),
-                name="unique_usage_log_per_device_date",
-            ),
         ]
 
     def __str__(self):
