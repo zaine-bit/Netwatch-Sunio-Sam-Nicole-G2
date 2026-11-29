@@ -1,15 +1,18 @@
 import re
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Avg
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .decorators import account_login_required
-from .models import Account
+from .models import Account, Alert, Device, UsageLog
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,30}$")
 EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
@@ -49,7 +52,7 @@ def register(request):
             errors["password"] = " ".join(exc.messages)
         if not errors:
             with transaction.atomic():
-                account = Account.objects.create(
+                Account.objects.create(
                     username=username, email=email, first_name=values["first_name"],
                     last_name=values["last_name"], password=make_password(password),
                 )
@@ -101,7 +104,20 @@ def admin_dashboard(request):
 def user_dashboard(request):
     if request.account.role == Account.ROLE_ADMIN:
         return redirect("accounts:admin_dashboard")
-    return _render(request, "accounts/user_dashboard.html")
+    devices = Device.objects.filter(user=request.account)
+    alerts = Alert.objects.filter(device__user=request.account).select_related("device")[:5]
+    unread_alert_count = Alert.objects.filter(
+        device__user=request.account, status=Alert.STATUS_UNREAD
+    ).count()
+    recent_usage = UsageLog.objects.filter(
+        device__user=request.account
+    ).select_related("device")[:5]
+    return _render(request, "accounts/user_dashboard.html", {
+        "devices": devices,
+        "alerts": alerts,
+        "unread_alert_count": unread_alert_count,
+        "recent_usage": recent_usage,
+    })
 
 
 @account_login_required
@@ -140,3 +156,145 @@ def profile(request):
 def logout(request):
     request.session.flush()
     return redirect("accounts:login")
+
+
+@account_login_required
+def device_list(request):
+    from .models import Device
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    devices = Device.objects.filter(user=request.account)
+    return _render(request, "accounts/device_list.html", {"devices": devices})
+
+
+@account_login_required
+def device_create(request):
+    from .forms import DeviceForm
+    from .models import Device
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    form = DeviceForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        device = form.save(commit=False)
+        device.user = request.account
+        device.save()
+        messages.success(request, "Device registered successfully.")
+        return redirect("accounts:device_list")
+    return _render(request, "accounts/device_form.html", {"form": form, "page_title": "Register a device"})
+
+
+@account_login_required
+def device_update(request, device_id):
+    from django.shortcuts import get_object_or_404
+    from .forms import DeviceForm
+    from .models import Device
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    device = get_object_or_404(Device, pk=device_id, user=request.account)
+    form = DeviceForm(request.POST or None, instance=device)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Device details updated.")
+        return redirect("accounts:device_list")
+    return _render(request, "accounts/device_form.html", {"form": form, "page_title": "Edit device"})
+
+
+@require_POST
+@account_login_required
+def device_delete(request, device_id):
+    from django.shortcuts import get_object_or_404
+    from .models import Device
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    device = get_object_or_404(Device, pk=device_id, user=request.account)
+    device.status = Device.STATUS_REMOVED
+    device.save(update_fields=["status"])
+    messages.success(request, "Device marked as removed. Its history is retained.")
+    return redirect("accounts:device_list")
+
+
+@account_login_required
+def usage_list(request, device_id):
+    from django.shortcuts import get_object_or_404
+    from .models import Device
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    device = get_object_or_404(Device, pk=device_id, user=request.account)
+    usage_logs = device.usage_logs.all()
+    return _render(request, "accounts/usage_list.html", {
+        "device": device,
+        "usage_logs": usage_logs,
+    })
+
+
+@account_login_required
+def usage_create(request, device_id):
+    from django.shortcuts import get_object_or_404
+    from .forms import UsageLogForm
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    device = get_object_or_404(
+        Device, pk=device_id, user=request.account, status=Device.STATUS_ACTIVE
+    )
+    form = UsageLogForm(
+        request.POST or None,
+        initial={"usage_date": timezone.localdate()},
+    )
+    if request.method == "POST" and form.is_valid():
+        usage_log = form.save(commit=False)
+        usage_log.device = device
+        usage_log.save()
+
+        # Compare this record with the same device's previous seven calendar days.
+        baseline_start = usage_log.usage_date - timedelta(days=7)
+        baseline = UsageLog.objects.filter(
+            device=device,
+            usage_date__gte=baseline_start,
+            usage_date__lt=usage_log.usage_date,
+        ).aggregate(average=Avg("data_used_mb"))["average"]
+
+        if baseline is not None and usage_log.data_used_mb > baseline * 2:
+            Alert.objects.get_or_create(
+                usage_log=usage_log,
+                defaults={
+                    "device": device,
+                    "usage_amount": usage_log.data_used_mb,
+                    "baseline_average": baseline,
+                },
+            )
+            messages.warning(
+                request,
+                "Unusual usage detected. An alert was added to your dashboard.",
+            )
+        else:
+            messages.success(request, "Daily usage record saved.")
+        return redirect("accounts:usage_list", device_id=device.pk)
+    return _render(request, "accounts/usage_form.html", {
+        "device": device,
+        "form": form,
+    })
+
+
+@account_login_required
+def alert_list(request):
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    alerts = Alert.objects.filter(
+        device__user=request.account
+    ).select_related("device")
+    return _render(request, "accounts/alert_list.html", {"alerts": alerts})
+
+
+@require_POST
+@account_login_required
+def alert_acknowledge(request, alert_id):
+    from django.shortcuts import get_object_or_404
+    if request.account.role != Account.ROLE_OWNER:
+        return redirect("accounts:admin_dashboard")
+    alert = get_object_or_404(
+        Alert, pk=alert_id, device__user=request.account
+    )
+    alert.status = Alert.STATUS_ACKNOWLEDGED
+    alert.save(update_fields=["status"])
+    messages.success(request, "Alert acknowledged.")
+    return redirect("accounts:alert_list")

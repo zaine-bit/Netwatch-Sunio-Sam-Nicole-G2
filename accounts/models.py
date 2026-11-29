@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q
 
 
 class Account(models.Model):
@@ -27,3 +28,93 @@ class Account(models.Model):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+
+class Device(models.Model):
+    STATUS_ACTIVE = "Active"
+    STATUS_REMOVED = "Removed"
+    STATUS_CHOICES = (
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_REMOVED, "Removed"),
+    )
+
+    user = models.ForeignKey(
+        Account,
+        on_delete=models.CASCADE,
+        related_name="devices",
+    )
+    device_name = models.CharField(max_length=100)
+    device_type = models.CharField(max_length=50)
+    mac_address = models.CharField(max_length=17, unique=True)
+    date_registered = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_ACTIVE,
+    )
+
+    class Meta:
+        ordering = ["device_name", "id"]
+
+    def __str__(self):
+        return f"{self.device_name} ({self.mac_address})"
+
+
+class UsageLog(models.Model):
+    device = models.ForeignKey(
+        Device,
+        on_delete=models.CASCADE,
+        related_name="usage_logs",
+    )
+    usage_date = models.DateField()
+    data_used_mb = models.DecimalField(max_digits=10, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-usage_date", "-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(data_used_mb__gte=0),
+                name="usage_data_used_mb_non_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.device.device_name}: {self.data_used_mb} MB on {self.usage_date}"
+
+
+class Alert(models.Model):
+    STATUS_UNREAD = "Unread"
+    STATUS_ACKNOWLEDGED = "Acknowledged"
+    STATUS_CHOICES = (
+        (STATUS_UNREAD, "Unread"),
+        (STATUS_ACKNOWLEDGED, "Acknowledged"),
+    )
+
+    device = models.ForeignKey(
+        Device,
+        on_delete=models.CASCADE,
+        related_name="alerts",
+    )
+    usage_log = models.ForeignKey(
+        UsageLog,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="alerts",
+    )
+    alert_date = models.DateTimeField(auto_now_add=True)
+    usage_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    baseline_average = models.DecimalField(max_digits=10, decimal_places=2)
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default=STATUS_UNREAD,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-alert_date", "-id"]
+
+    def __str__(self):
+        return f"{self.device.device_name}: unusual usage on {self.alert_date:%Y-%m-%d}"
