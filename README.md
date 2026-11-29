@@ -112,6 +112,18 @@ The example values in `.env.example` are placeholders. Never share or commit you
 
 Stop the server with Ctrl+C in the terminal where it is running.
 
+## Running the automated tests
+
+Run the following commands from the project root after configuring your `.env` file and installing the requirements:
+
+```powershell
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test --keepdb
+```
+
+The test suite covers account registration and authentication, role-based access, device ownership, usage validation and recording, alert generation and acknowledgement, custom error pages, and database integrity. `--keepdb` reuses the test database, which can avoid PostgreSQL test-database teardown issues with pooled connections.
+
 ## Security notes
 
 - Never commit `.env`, database passwords, Supabase service-role keys, or Django secret keys.
