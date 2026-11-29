@@ -24,6 +24,10 @@ class DeviceForm(forms.ModelForm):
 
 
 class UsageLogForm(forms.ModelForm):
+    def __init__(self, *args, device=None, **kwargs):
+        self.device = device
+        super().__init__(*args, **kwargs)
+
     class Meta:
         model = UsageLog
         fields = ("usage_date", "data_used_mb")
@@ -40,6 +44,12 @@ class UsageLogForm(forms.ModelForm):
         usage_date = self.cleaned_data["usage_date"]
         if usage_date > timezone.localdate():
             raise forms.ValidationError("Usage date cannot be in the future.")
+        if self.device and UsageLog.objects.filter(
+            device=self.device, usage_date=usage_date
+        ).exists():
+            raise forms.ValidationError(
+                "A usage record already exists for this device on that date."
+            )
         return usage_date
 
     def clean_data_used_mb(self):
