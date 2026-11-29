@@ -74,3 +74,67 @@ class ErrorPageTests(TestCase):
 
         self.assertEqual(response.status_code, 500)
         self.assertContains(response, "500 — Something went wrong", status_code=500)
+
+
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.urls import reverse
+
+from .models import Account, Alert, Device, UsageLog
+
+
+class AccessAndDatabaseIntegrityTests(TestCase):
+    def setUp(self):
+        self.owner = Account.objects.create(
+            username="integrityowner",
+            email="integrityowner@example.com",
+            password="unused",
+        )
+        self.device = Device.objects.create(
+            user=self.owner,
+            device_name="Integrity Test Device",
+            device_type="Laptop",
+            mac_address="AA:BB:CC:DD:EE:92",
+        )
+        session = self.client.session
+        session["account_id"] = self.owner.pk
+        session.save()
+
+    def test_logout_rejects_get_requests(self):
+        response = self.client.get(reverse("accounts:logout"))
+
+        self.assertEqual(response.status_code, 405)
+        self.assertIn("account_id", self.client.session)
+
+    def test_device_removal_rejects_get_requests(self):
+        response = self.client.get(
+            reverse("accounts:device_delete", args=[self.device.pk])
+        )
+
+        self.assertEqual(response.status_code, 405)
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.status, Device.STATUS_ACTIVE)
+
+    def test_alert_acknowledgement_rejects_get_requests(self):
+        alert = Alert.objects.create(
+            device=self.device,
+            usage_amount="250.00",
+            baseline_average="100.00",
+        )
+
+        response = self.client.get(
+            reverse("accounts:alert_acknowledge", args=[alert.pk])
+        )
+
+        self.assertEqual(response.status_code, 405)
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_UNREAD)
+
+    def test_database_rejects_negative_usage_even_without_form_validation(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                UsageLog.objects.create(
+                    device=self.device,
+                    usage_date=timezone.localdate(),
+                    data_used_mb="-1.00",
+                )
