@@ -254,3 +254,209 @@ class DeviceManagementTests(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Device.objects.filter(device_name="Duplicate Device").exists())
+
+
+
+from datetime import timedelta
+from django.utils import timezone
+from .models import UsageLog
+
+
+class UsageTrackingTests(TestCase):
+    def setUp(self):
+        self.owner = Account.objects.create(
+            username="usageowner", email="usageowner@example.com", password="unused"
+        )
+        self.other_owner = Account.objects.create(
+            username="otherusage", email="otherusage@example.com", password="unused"
+        )
+        self.device = Device.objects.create(
+            user=self.owner, device_name="Owner Laptop", device_type="Laptop",
+            mac_address="AA:BB:CC:DD:EE:21",
+        )
+        self.other_device = Device.objects.create(
+            user=self.other_owner, device_name="Other Owner Phone", device_type="Phone",
+            mac_address="AA:BB:CC:DD:EE:22",
+        )
+        session = self.client.session
+        session["account_id"] = self.owner.pk
+        session.save()
+
+    def test_owner_can_record_daily_usage_for_own_device(self):
+        response = self.client.post(
+            reverse("accounts:usage_create", args=[self.device.pk]),
+            {"usage_date": timezone.localdate().isoformat(), "data_used_mb": "125.50"},
+        )
+        self.assertRedirects(
+            response, reverse("accounts:usage_list", args=[self.device.pk])
+        )
+        usage = UsageLog.objects.get(device=self.device)
+        self.assertEqual(str(usage.data_used_mb), "125.50")
+        self.assertEqual(usage.device, self.device)
+
+    def test_usage_history_only_shows_records_for_selected_owned_device(self):
+        UsageLog.objects.create(
+            device=self.device, usage_date=timezone.localdate(), data_used_mb="80.00"
+        )
+        response = self.client.get(
+            reverse("accounts:usage_list", args=[self.other_device.pk])
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_owner_cannot_record_usage_for_another_owners_device(self):
+        response = self.client.post(
+            reverse("accounts:usage_create", args=[self.other_device.pk]),
+            {"usage_date": timezone.localdate().isoformat(), "data_used_mb": "25"},
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(UsageLog.objects.count(), 0)
+
+    def test_negative_usage_is_rejected(self):
+        response = self.client.post(
+            reverse("accounts:usage_create", args=[self.device.pk]),
+            {"usage_date": timezone.localdate().isoformat(), "data_used_mb": "-1"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "cannot be negative")
+        self.assertEqual(UsageLog.objects.count(), 0)
+
+    def test_future_usage_date_is_rejected(self):
+        future_date = (timezone.localdate() + timedelta(days=1)).isoformat()
+        response = self.client.post(
+            reverse("accounts:usage_create", args=[self.device.pk]),
+            {"usage_date": future_date, "data_used_mb": "20"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "cannot be in the future")
+        self.assertEqual(UsageLog.objects.count(), 0)
+
+    def test_removed_device_cannot_receive_new_usage_records(self):
+        self.device.status = Device.STATUS_REMOVED
+        self.device.save(update_fields=["status"])
+        response = self.client.get(
+            reverse("accounts:usage_create", args=[self.device.pk])
+        )
+        self.assertEqual(response.status_code, 404)
+
+
+from .models import Alert
+
+
+class AlertSystemTests(TestCase):
+    def setUp(self):
+        self.owner = Account.objects.create(
+            username="alertowner", email="alertowner@example.com", password="unused"
+        )
+        self.other_owner = Account.objects.create(
+            username="alertother", email="alertother@example.com", password="unused"
+        )
+        self.device = Device.objects.create(
+            user=self.owner, device_name="Alert Laptop", device_type="Laptop",
+            mac_address="AA:BB:CC:DD:EE:31",
+        )
+        self.other_device = Device.objects.create(
+            user=self.other_owner, device_name="Private Device", device_type="Phone",
+            mac_address="AA:BB:CC:DD:EE:32",
+        )
+        session = self.client.session
+        session["account_id"] = self.owner.pk
+        session.save()
+
+    def add_baseline(self, amount="100.00"):
+        today = timezone.localdate()
+        for days_ago in range(1, 8):
+            UsageLog.objects.create(
+                device=self.device,
+                usage_date=today - timedelta(days=days_ago),
+                data_used_mb=amount,
+            )
+
+    def test_usage_more_than_double_seven_day_average_creates_alert(self):
+        self.add_baseline("100.00")
+        response = self.client.post(
+            reverse("accounts:usage_create", args=[self.device.pk]),
+            {"usage_date": timezone.localdate().isoformat(), "data_used_mb": "200.01"},
+        )
+        self.assertRedirects(response, reverse("accounts:usage_list", args=[self.device.pk]))
+        alert = Alert.objects.get(device=self.device)
+        self.assertEqual(alert.baseline_average, 100)
+        self.assertEqual(str(alert.usage_amount), "200.01")
+        self.assertEqual(alert.status, Alert.STATUS_UNREAD)
+        self.assertIsNotNone(alert.usage_log_id)
+
+    def test_usage_equal_to_double_average_does_not_create_alert(self):
+        self.add_baseline("100.00")
+        self.client.post(
+            reverse("accounts:usage_create", args=[self.device.pk]),
+            {"usage_date": timezone.localdate().isoformat(), "data_used_mb": "200.00"},
+        )
+        self.assertFalse(Alert.objects.filter(device=self.device).exists())
+
+    def test_first_usage_record_does_not_create_alert_without_baseline(self):
+        self.client.post(
+            reverse("accounts:usage_create", args=[self.device.pk]),
+            {"usage_date": timezone.localdate().isoformat(), "data_used_mb": "900.00"},
+        )
+        self.assertFalse(Alert.objects.filter(device=self.device).exists())
+
+    def test_alert_list_is_limited_to_signed_in_owners_devices(self):
+        Alert.objects.create(
+            device=self.device, usage_amount="250.00", baseline_average="100.00"
+        )
+        Alert.objects.create(
+            device=self.other_device, usage_amount="300.00", baseline_average="100.00"
+        )
+        response = self.client.get(reverse("accounts:alert_list"))
+        self.assertContains(response, "Alert Laptop")
+        self.assertNotContains(response, "Private Device")
+        self.assertEqual(response.context["alerts"].count(), 1)
+
+    def test_owner_can_acknowledge_own_alert(self):
+        alert = Alert.objects.create(
+            device=self.device, usage_amount="250.00", baseline_average="100.00"
+        )
+        response = self.client.post(
+            reverse("accounts:alert_acknowledge", args=[alert.pk])
+        )
+        self.assertRedirects(response, reverse("accounts:alert_list"))
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_ACKNOWLEDGED)
+
+    def test_owner_cannot_acknowledge_another_owners_alert(self):
+        alert = Alert.objects.create(
+            device=self.other_device, usage_amount="250.00", baseline_average="100.00"
+        )
+        response = self.client.post(
+            reverse("accounts:alert_acknowledge", args=[alert.pk])
+        )
+        self.assertEqual(response.status_code, 404)
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_UNREAD)
+
+    def test_dashboard_shows_notice_for_owners_unread_alerts(self):
+        Alert.objects.create(
+            device=self.device, usage_amount="346.00", baseline_average="172.50"
+        )
+        Alert.objects.create(
+            device=self.other_device, usage_amount="500.00", baseline_average="100.00"
+        )
+
+        response = self.client.get(reverse("accounts:user_dashboard"))
+
+        self.assertContains(response, "New unusual-usage alert")
+        self.assertContains(response, "1 unread alert")
+        self.assertContains(response, "Review unread alerts")
+        self.assertNotContains(response, "Private Device")
+
+    def test_dashboard_does_not_show_notice_when_all_alerts_are_acknowledged(self):
+        Alert.objects.create(
+            device=self.device,
+            usage_amount="346.00",
+            baseline_average="172.50",
+            status=Alert.STATUS_ACKNOWLEDGED,
+        )
+
+        response = self.client.get(reverse("accounts:user_dashboard"))
+
+        self.assertNotContains(response, "New unusual-usage alert")
+        self.assertContains(response, "0 unread")
