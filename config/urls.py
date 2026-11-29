@@ -7,3 +7,7 @@ urlpatterns = [
     path("django-admin/", admin.site.urls),
     path("", include("accounts.urls")),
 ]
+
+
+handler404 = "accounts.views.custom_404"
+handler500 = "accounts.views.custom_500"

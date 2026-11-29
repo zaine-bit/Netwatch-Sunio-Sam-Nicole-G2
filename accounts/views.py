@@ -241,27 +241,33 @@ def usage_create(request, device_id):
         initial={"usage_date": timezone.localdate()},
     )
     if request.method == "POST" and form.is_valid():
-        usage_log = form.save(commit=False)
-        usage_log.device = device
-        usage_log.save()
+        with transaction.atomic():
+            usage_log = form.save(commit=False)
+            usage_log.device = device
+            usage_log.save()
 
-        # Compare this record with the same device's previous seven calendar days.
-        baseline_start = usage_log.usage_date - timedelta(days=7)
-        baseline = UsageLog.objects.filter(
-            device=device,
-            usage_date__gte=baseline_start,
-            usage_date__lt=usage_log.usage_date,
-        ).aggregate(average=Avg("data_used_mb"))["average"]
+            # Compare this record with the same device's previous seven calendar days.
+            baseline_start = usage_log.usage_date - timedelta(days=7)
+            baseline = UsageLog.objects.filter(
+                device=device,
+                usage_date__gte=baseline_start,
+                usage_date__lt=usage_log.usage_date,
+            ).aggregate(average=Avg("data_used_mb"))["average"]
 
-        if baseline is not None and usage_log.data_used_mb > baseline * 2:
-            Alert.objects.get_or_create(
-                usage_log=usage_log,
-                defaults={
-                    "device": device,
-                    "usage_amount": usage_log.data_used_mb,
-                    "baseline_average": baseline,
-                },
+            unusual_usage = (
+                baseline is not None
+                and usage_log.data_used_mb > baseline * 2
             )
+            if unusual_usage:
+                Alert.objects.get_or_create(
+                    usage_log=usage_log,
+                    defaults={
+                        "device": device,
+                        "usage_amount": usage_log.data_used_mb,
+                        "baseline_average": baseline,
+                    },
+                )
+        if unusual_usage:
             messages.warning(
                 request,
                 "Unusual usage detected. An alert was added to your dashboard.",
@@ -273,7 +279,6 @@ def usage_create(request, device_id):
         "device": device,
         "form": form,
     })
-
 
 @account_login_required
 def alert_list(request):
@@ -298,3 +303,12 @@ def alert_acknowledge(request, alert_id):
     alert.save(update_fields=["status"])
     messages.success(request, "Alert acknowledged.")
     return redirect("accounts:alert_list")
+
+
+
+def custom_404(request, exception=None):
+    return render(request, "404.html", status=404)
+
+
+def custom_500(request):
+    return render(request, "500.html", status=500)
