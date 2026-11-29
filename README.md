@@ -40,11 +40,25 @@ Implemented:
 
 Usage values are manually entered or simulated for demonstration. The application does not collect live traffic from routers or automatically block devices.
 
+### Phase 3 — Validation, security, and data-integrity hardening
+
+Implemented:
+- Strengthened server-side form validation and user-facing validation feedback
+- Custom 404 and 500 error pages
+- Login and role checks for protected pages, with ownership checks to prevent access to another user's records
+- POST-only handling for data-changing actions such as logout, device removal, and alert acknowledgement
+- Database-level integrity constraints, including non-negative usage values
+- Transaction handling for multi-step usage and alert creation
+- Automated tests for validation, access control, error handling, and database integrity
+
+See the [PD3 hardening report](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD3.pdf) for the checklist, test results, evidence screenshots, and remaining tasks.
+
 ## Project documentation
 
-Project planning and test documents are stored in `docs/`. The Software Design Document (SDD) / project documentation PDF will be linked here when it is added to the repository:
+Project reports and supporting documents are stored in `docs/`:
 
-- [Project documentation (PDF)](docs/Netwatch-Sunio-Sam-Nicole-G2-PD2.pdf)
+- [PD2 Report](docs/Netwatch-Sunio-Sam-Nicole-G2-PD2.pdf)
+- [PD3 Hardening Report](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD3.pdf)
 
 ## Supabase database setup
 
