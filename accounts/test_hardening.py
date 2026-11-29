@@ -1,10 +1,11 @@
 from datetime import timedelta
 
-from django.test import TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import Account, Device, UsageLog
+from .views import custom_500
 
 
 class DailyUsageIntegrityTests(TestCase):
@@ -56,3 +57,20 @@ class DailyUsageIntegrityTests(TestCase):
         )
 
         self.assertEqual(UsageLog.objects.filter(device=self.device).count(), 2)
+
+
+
+class ErrorPageTests(TestCase):
+    @override_settings(DEBUG=False)
+    def test_unknown_url_returns_custom_404_page(self):
+        response = self.client.get("/this-page-does-not-exist/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "404 — Page not found", status_code=404)
+
+    def test_custom_500_view_returns_generic_server_error_page(self):
+        request = RequestFactory().get("/")
+        response = custom_500(request)
+
+        self.assertEqual(response.status_code, 500)
+        self.assertContains(response, "500 — Something went wrong", status_code=500)
