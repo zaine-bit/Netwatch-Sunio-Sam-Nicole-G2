@@ -239,7 +239,6 @@ def usage_create(request, device_id):
     form = UsageLogForm(
         request.POST or None,
         initial={"usage_date": timezone.localdate()},
-        device=device,
     )
     if request.method == "POST" and form.is_valid():
         try:
