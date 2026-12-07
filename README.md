@@ -9,7 +9,7 @@ Owners record daily usage values manually or use clearly labelled sample data fo
 - **Deployment URL:** https://netwatch-sunio-sam-nicole-g2.onrender.com/
 - **GitHub repository:** https://github.com/zaine-bit/Netwatch-Sunio-Sam-Nicole-G2
 
-The application is hosted on Render and uses Supabase PostgreSQL for its database. The live service may take a little time to respond after an period of inactivity on the free hosting tier.
+The application is hosted on Render and uses Supabase PostgreSQL for its database. The live service may take a little time to respond after a period of inactivity on the free hosting tier.
 
 ## Demo accounts
 
