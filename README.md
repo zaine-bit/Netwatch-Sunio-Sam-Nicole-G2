@@ -4,6 +4,24 @@ Netwatch is a full-stack Django web application for home and small-office networ
 
 Owners record daily usage values manually or use clearly labelled sample data for demonstrations. Netwatch compares each device's usage with its own recent history and displays unusual-usage alerts. It is not a live router-monitoring, packet-inspection, or automatic device-blocking tool.
 
+## Live deployment
+
+- **Deployment URL:** https://netwatch-sunio-sam-nicole-g2.onrender.com/
+- **GitHub repository:** https://github.com/zaine-bit/Netwatch-Sunio-Sam-Nicole-G2
+
+The application is hosted on Render and uses Supabase PostgreSQL for its database. The live service may take a little time to respond after an period of inactivity on the free hosting tier.
+
+## Demo accounts
+
+The following accounts are provided for evaluation of the deployed application. Sign in using either the email address or username.
+
+| Role | Login email | Test password |
+|---|---|---|
+| Network Owner | zainezira@gmail.com | IMALLALONE711 |
+| Administrator | zirazaine@gmail.com | IMALLALONE711 |
+
+These are demonstration credentials only. Do not reuse these passwords for personal accounts or store real personal information in the demo accounts. Change or disable the demo credentials after the evaluation period.
+
 ## Technology stack
 
 - Backend: Python and Django
@@ -40,11 +58,63 @@ Implemented:
 
 Usage values are manually entered or simulated for demonstration. The application does not collect live traffic from routers or automatically block devices.
 
+### Phase 3 — Validation, security, and data-integrity hardening
+
+Implemented:
+- Strengthened server-side form validation and user-facing validation feedback
+- Custom 404 and 500 error pages
+- Login and role checks for protected pages, with ownership checks to prevent access to another user's records
+- POST-only handling for data-changing actions such as logout, device removal, and alert acknowledgement
+- Database-level integrity constraints, including non-negative usage values
+- Transaction handling for multi-step usage and alert creation
+- Automated tests for validation, access control, error handling, and database integrity
+
+See the [PD3 hardening report](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD3.pdf) for the checklist, test results, evidence screenshots, and remaining tasks.
+
 ## Project documentation
 
-Project planning and test documents are stored in `docs/`. The Software Design Document (SDD) / project documentation PDF will be linked here when it is added to the repository:
+Project reports and supporting documents are stored in `docs/`:
 
-- [Project documentation (PDF)](docs/Netwatch-Sunio-Sam-Nicole-G2-PD2.pdf)
+- [PD2 Report](docs/Netwatch-Sunio-Sam-Nicole-G2-PD2.pdf)
+- [PD3 Hardening Report](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD3.pdf)
+- The final PD4 Software Design Document (SDD) will be linked here when it is committed.
+
+## Deploying on Render
+
+The production service uses the same Django project and Supabase PostgreSQL database.
+
+1. Create a **Web Service** in Render and connect this GitHub repository.
+2. Select the `main` branch and choose the Python runtime.
+3. Set the build command:
+
+   ```bash
+   pip install -r requirements.txt && python manage.py collectstatic --no-input
+   ```
+
+4. Set the start command:
+
+   ```bash
+   python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+   ```
+
+5. Add the following environment variables in the Render service settings. Use the values from your own Django and Supabase configuration; never commit secret values.
+
+   | Variable | Description |
+   |---|---|
+   | `SECRET_KEY` | A strong, unique Django secret key |
+   | `DEBUG` | Set to `False` |
+   | `ALLOWED_HOSTS` | Include the Render service hostname |
+   | `CSRF_TRUSTED_ORIGINS` | The HTTPS Render service URL |
+   | `SECURE_SSL_REDIRECT` | Set to `True` |
+   | `DB_NAME` | Supabase database name |
+   | `DB_USER` | Supabase database username |
+   | `DB_PASSWORD` | Supabase database password |
+   | `DB_HOST` | Supabase connection host |
+   | `DB_PORT` | Supabase connection port |
+   | `DB_SSLMODE` | Set to `require` |
+
+6. Deploy the service and confirm that the deployment finishes successfully.
+7. Open the public HTTPS URL and verify the login, role dashboards, device and usage features, alert generation, and custom 404 page.
 
 ## Supabase database setup
 
@@ -72,14 +142,14 @@ The example values in `.env.example` are placeholders. Never share or commit you
 
    ```powershell
    py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
+   .\\.venv\\Scripts\\Activate.ps1
    ```
 
    If PowerShell blocks activation for this session, run:
 
    ```powershell
    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-   .\.venv\Scripts\Activate.ps1
+   .\\.venv\\Scripts\\Activate.ps1
    ```
 
 5. Install dependencies:
