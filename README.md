@@ -77,7 +77,7 @@ Project reports and supporting documents are stored in `docs/`:
 
 - [PD2 Report](docs/Netwatch-Sunio-Sam-Nicole-G2-PD2.pdf)
 - [PD3 Hardening Report](docs/Netwatch-Sunio-Sam-Nicole-C-G2-PD3.pdf)
-- [Final PD4 Software Design Document (PDF)](docs/Netwatch-Sunio-Sam-Nicole-C-G2-SDD.pdf)
+- [Final PD4 Software Design Document (PDF)](docs/Netwatch-Sunio-SDD-Clean.pdf)
 
 ## Deploying on Render
 
